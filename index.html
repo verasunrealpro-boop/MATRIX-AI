@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Matrix - Stage 5 Ultra (Phi-3.5 Core)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+:root{ --bg1:#12061f; --bg2:#05010a; --card:rgba(255,255,255,0.08); --neon:#b86bff; --text:#f3ecff; --accent:#39ff14; }
+*{box-sizing:border-box}
+body{ margin:0; background:radial-gradient(circle at top,var(--bg1),var(--bg2)); font-family:'Segoe UI', system-ui; color:var(--text); display:flex; justify-content:center; padding:14px; min-height:100vh; }
+.app{width:100%; max-width:450px; display:flex; flex-direction:column; gap:14px}
+.header{ text-align:center; font-size:32px; font-weight:900; color:var(--neon); letter-spacing:4px; text-shadow:0 0 20px rgba(184, 107, 255, 0.6); }
+.card{ background:var(--card); backdrop-filter:blur(20px); border-radius:24px; padding:15px; border: 1px solid rgba(184, 107, 255, 0.15); box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+.chat{ height:320px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding:10px; scrollbar-width: thin; border-bottom: 1px solid rgba(184, 107, 255, 0.1); margin-bottom: 10px; }
+.msg{ max-width:85%; padding:12px 16px; border-radius:18px; font-size:14px; transition: 0.3s; line-height:1.5; word-wrap: break-word; }
+.user{ align-self:flex-end; background: linear-gradient(135deg, var(--neon), #8a2be2); color:#fff; border-bottom-right-radius: 4px; }
+.bot{ align-self:flex-start; background:rgba(30, 15, 50, 0.8); border:1px solid #3d1c6e; border-bottom-left-radius: 4px; white-space: pre-wrap; }
+.input-area{ display:flex; gap:10px; }
+input{ flex:1; padding:14px; border-radius:15px; border:1px solid rgba(184, 107, 255, 0.2); background:#0c0616; color:var(--text); outline:none; }
+button{ padding:12px 20px; border-radius:15px; border:none; background:var(--neon); font-weight:800; cursor:pointer; color:#1a002e; }
+.status-bar{ display: flex; justify-content: space-between; font-size:11px; font-weight: bold; color: var(--neon); margin-bottom: 10px; }
+.protocol-badge { background: rgba(184, 107, 255, 0.2); padding: 3px 10px; border-radius: 12px; border: 1px solid var(--neon); }
+.stats-panel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 10px; margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 10px; }
+#loading-overlay { font-size: 10px; color: var(--accent); text-align: center; margin-bottom: 5px; display: none; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <div class="header">MATRIX</div>
+  
+  <div class="card">
+    <div class="status-bar">
+        <span id="activeProtocol"><span class="protocol-badge">PROT: PHI-3.5</span></span>
+        <span id="xpCount">SYNC: 0 XP</span>
+    </div>
+    <div id="loading-overlay">CARREGANDO NÚCLEO NEURAL...</div>
+    <div id="chat" class="chat"></div>
+    <div class="input-area">
+      <input id="inputChat" placeholder="Comando para Matrix..." disabled>
+      <button id="sendBtn" onclick="send()" disabled>➤</button>
+    </div>
+    <div class="stats-panel">
+        <div id="genStatus">Status: Aguardando GPU...</div>
+        <div id="xpGained">Sessão: Ativa</div>
+        <div id="modelInfo">Core: Phi-3.5 Mini L4</div>
+        <div id="lastUpdate">Região: Local/Browser</div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as webllm from "https://esm.run/@mlc-ai/webllm";
+
+const modelId = "Phi-3.5-mini-instruct-q4f16_1-MLC";
+let engine;
+let xp = 0;
+
+async function initIA() {
+    const statusLabel = document.getElementById("genStatus");
+    const loadingOverlay = document.getElementById("loading-overlay");
+    loadingOverlay.style.display = "block";
+
+    const initProgressCallback = (report) => {
+        statusLabel.textContent = `Progresso: ${Math.round(report.progress * 100)}%`;
+        loadingOverlay.textContent = report.text;
+    };
+
+    try {
+        engine = await webllm.CreateMLCEngine(modelId, { initProgressCallback });
+        
+        statusLabel.textContent = "Status: Online";
+        loadingOverlay.style.display = "none";
+        document.getElementById("inputChat").disabled = false;
+        document.getElementById("sendBtn").disabled = false;
+        document.getElementById("inputChat").placeholder = "Sistemas prontos, Sr. Veras...";
+        
+        msg("Matrix Stage 5 Online. Núcleo Phi-3.5 integrado. Aguardando diretrizes.", "bot");
+    } catch (e) {
+        statusLabel.textContent = "Erro: WebGPU incompatível";
+        loadingOverlay.textContent = "ERRO CRÍTICO: HARDWARE INCOMPATÍVEL";
+        msg("Erro ao inicializar núcleo Phi-3.5. Verifique se seu navegador suporta WebGPU.", "bot");
+        console.error(e);
+    }
+}
+
+window.send = async function() {
+    const input = document.getElementById("inputChat");
+    const text = input.value.trim();
+    if (!text || !engine) return;
+
+    msg(text, "user");
+    input.value = "";
+    
+    // Placeholder para a resposta
+    const botMsgDiv = document.createElement("div");
+    botMsgDiv.className = "msg bot";
+    botMsgDiv.textContent = "Processando...";
+    document.getElementById("chat").appendChild(botMsgDiv);
+    const chatContainer = document.getElementById("chat");
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+
+    try {
+        const messages = [{ role: "user", content: text }];
+        const chunks = await engine.chat.completions.create({ messages, stream: true });
+        
+        let fullReply = "";
+        for await (const chunk of chunks) {
+            const content = chunk.choices[0]?.delta?.content || "";
+            fullReply += content;
+            botMsgDiv.textContent = fullReply;
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        xp += 25;
+        document.getElementById("xpCount").textContent = `SYNC: ${xp} XP`;
+    } catch (e) {
+        botMsgDiv.textContent = "Erro na sinapse neural: " + e.message;
+    }
+};
+
+function msg(t, type) {
+    const d = document.createElement("div"); 
+    d.className = `msg ${type}`; 
+    d.textContent = t;
+    document.getElementById("chat").appendChild(d);
+    document.getElementById("chat").scrollTop = document.getElementById("chat").scrollHeight;
+}
+
+// Iniciar ao carregar a página
+window.addEventListener("DOMContentLoaded", initIA);
+document.getElementById("inputChat").addEventListener("keypress", (e) => { if(e.key === "Enter") send(); });
+</script>
+
+</body>
+</html>
